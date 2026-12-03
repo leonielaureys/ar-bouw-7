@@ -1,9 +1,10 @@
 {
-  "projecten": [
-    "p-gebouw-schoonmeersen.json",
-    "ufo.json",
-    "ufo-foyer.json",
-    "vr-lokaal-magnel.json",
-    "labo-magnel-gebouw.json"
-  ]
+ "projecten": [
+  "p-gebouw-schoonmeersen.json",
+  "ufo-revit.json",
+  "ufo.json",
+  "ufo-foyer.json",
+  "vr-lokaal-magnel.json",
+  "labo-magnel-gebouw.json"
+ ]
 }

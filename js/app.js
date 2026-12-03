@@ -39,7 +39,8 @@ const S = {
   mode: 'verkennen', sub: null, markers: [], notities: [], pendingMarker: null, markerId: 'M1',
   punten: [], extraWand: [], plaatsType: 'stopcontact', notitieType: 'Opmerking', snede: null, snedeVast: false,
   meet: { a: null }, highlight: null, anchor: null, floorY: 0, panelVrij: false,
-  bijstellen: false, kalGrof: false,   // stap 2 van de kalibratie: joysticks aan/uit en de stapgrootte
+  bijstellen: false, kalGrof: false,   // joysticks aan/uit en de stapgrootte (kalibreren stap 2 en Niveau)
+  niveau: null,                        // gekozen verdieping: die vloer ligt dan op je voeten
 };
 LAGEN.notities = { naam: 'Notities', kleur: 0xffffff };
 LAGEN.plan = { naam: 'Plan op de vloer', kleur: 0xe6edf5 };
@@ -211,7 +212,7 @@ async function openProject(p, { stil = false, achtergrond = false } = {}) {
       const model = await loadIFC(buf, p.naam, n => { if (!verouderd()) { melding(`IFC laden… ${n} elementen`); toonLaad(p.naam, `${n} elementen ingelezen…`); } });
       if (verouderd()) return;
       S.model = model;
-      const b = S.model.box; S.model.group.position.set(-(b.min.x + b.max.x) / 2 + 0, -b.min.y + (p.basis?.laagstePeil || 0) - (p.basis?.voetpeil || 0), -(b.min.z + b.max.z) / 2); // vast gebouwmodel: gelijkvloers op je voeten
+      const b = S.model.box; S.model.voetBasis = -b.min.y + (p.basis?.laagstePeil || 0); S.niveau = null; S.model.group.position.set(-(b.min.x + b.max.x) / 2 + 0, -b.min.y + (p.basis?.laagstePeil || 0) - (p.basis?.voetpeil || 0), -(b.min.z + b.max.z) / 2); // vast gebouwmodel: gelijkvloers op je voeten
       root.add(S.model.group);
       if (p.basis?.soort !== 'gebouw' && ($('ifcWap').checked || $('ifcTech').checked)) { // volledig gebouw: enkel het model (licht genoeg voor de Quest)
         melding('Wapening en technieken genereren…');
@@ -495,7 +496,7 @@ const RONDGANG = [
 const MODES = [
   { id: 'menu', label: '☰ Menu' }, { id: 'rondgang', label: 'Rondgang' }, { id: 'verkennen', label: 'Verkennen' }, { id: 'kalibreren', label: 'Kalibreren' }, { id: 'inmeten', label: 'Inmeten' },
   { id: 'plaatsen', label: 'Plaatsen' }, { id: 'snede', label: 'Snede' }, { id: 'meten', label: 'Meten' },
-  { id: 'notities', label: 'Notities' }, { id: 'fasen', label: 'Bouwfasen' }, { id: 'presentatie', label: 'Presentatie' },
+  { id: 'notities', label: 'Notities' }, { id: 'fasen', label: 'Bouwfasen' }, { id: 'niveau', label: 'Niveau' }, { id: 'presentatie', label: 'Presentatie' },
 ];
 const reticle = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.045, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x4da3ff, depthTest: false, transparent: true }));
 reticle.renderOrder = 998; reticle.visible = false; helpers.add(reticle);
@@ -840,6 +841,22 @@ function panelUpdate() {
   } else if (m === 'fasen') {
     acts.push({ id: 'f:-', label: '◀ Vorige' }, { id: 'f:+', label: 'Volgende ▶' }, { id: 'f:0', label: 'Alles' });
     info += 'Fase: ' + FASEN[S.fase];
+  } else if (m === 'niveau') {
+    const nv = S.model?.niveaus || [];
+    if (!nv.length) info += 'Dit project heeft geen verdiepingen in het model. De Niveau-knop werkt bij de gebouwmodellen (Ufo, Labo Magnel).';
+    else {
+      nv.forEach((n, i) => acts.push({ id: 'nv:' + i, label: kortNiveau(n), active: S.niveau === i, kleur: '#4da3ff' }));
+      acts.push({ id: 'nv:begin', label: 'Beginhoogte', active: S.niveau === null });
+    }
+    acts.push({ id: 'nv:verplaats', label: S.bijstellen ? 'Verplaatsen AAN' : 'Verplaatsen uit', active: S.bijstellen, kleur: '#3ddc84' },
+      { id: 'nv:stap', label: 'Stap: ' + (S.kalGrof ? 'grof' : 'fijn'), disabled: !S.bijstellen });
+    const hier = S.niveau !== null && nv[S.niveau] ? nv[S.niveau] : null;
+    info += (hier ? `Je staat op ${hier.naam} (peil ${nl(hier.peil, 2)} m). Alles eronder zit onder je voeten, alles erboven boven je hoofd.\n`
+      : `Beginhoogte: ${S.data?.naam || 'het model'} staat zoals het project het zet.\n`)
+      + (S.bijstellen
+        ? `Verplaatsen AAN (${S.kalGrof ? 'grof' : 'fijn'}) — linker joystick: schuiven · rechter joystick: draaien en hoogte.`
+          + (S.vr ? '\nZolang dit aan staat, loop je niet: de joysticks sturen het model.' : '')
+        : 'Kies een verdieping om erop te gaan staan. Zet "Verplaatsen" aan om het model met de joysticks te schuiven, te draaien en in hoogte te regelen.');
   } else if (m === 'presentatie') {
     acts.push({ id: 'pr:verberg', label: 'Menu verbergen' }, { id: 'labels', label: 'Labels', active: S.labels });
     info += 'Grote labels. Menu terug: knop Y (links) of B (rechts).';
@@ -851,6 +868,24 @@ function panelUpdate() {
       ? `\u0394 ${(af.vlak * 100).toFixed(0)} cm \u00b7 ${nl(af.draai, 1, true)}\u00b0 \u00b7 ${nl(af.hoogte * 100, 0, true)} cm`
       : (S.kalBron ? 'uitgelijnd: ' + S.kalBron : 'niet uitgelijnd');
   panel.set({ acols: m === 'menu' && S.menuCat ? 2 : 4, title: S.data?.naam || 'AR-Bouw', status: statusTekst, statusKleur: S.vr ? '#c08cff' : af && af.iets ? '#8cc4ff' : S.kalBron ? '#5be38f' : '#ffb340', modes: MODES, activeMode: m, actions: acts, info, plan: m === 'kalibreren' && S.sub === 'hoeken' && ruimte ? { poly: S.data.ruimte.vloer, hl: S.punten.length } : null });
+}
+/** "110 - Niveau +1 (aula), +28,31" wordt "Niveau +1" — anders past het niet op de knop. */
+/** Zet de vloer van verdieping i op je voeten. null = terug naar de hoogte uit het project. */
+function zetNiveau(i) {
+  const m = S.model, nv = m?.niveaus || [];
+  if (!m?.group || m.voetBasis === undefined) { S.panelMelding = 'Dit project heeft geen verdiepingen om op te staan.'; return; }
+  const peil = i === null ? (S.entry?.basis?.voetpeil || 0) : nv[i]?.peil;
+  if (peil === undefined) return;
+  m.group.position.y = m.voetBasis - peil;
+  S.niveau = i;
+  S.panelMelding = i === null ? 'Terug op de beginhoogte van het project.'
+    : `Je staat nu op ${nv[i].naam} (peil ${nl(peil, 2)} m).`;
+  melding(S.panelMelding, 3000);
+}
+function kortNiveau(n) {
+  let t = String(n.naam || '').replace(/^\s*\d+\s*[-\u2013]\s*/, '').split('(')[0].split(',')[0].trim();
+  if (t.length > 18) t = t.slice(0, 17).trim() + '\u2026';
+  return t || (nl(n.peil, 2) + ' m');
 }
 function kalibratieTekst() {
   const t = {
@@ -958,6 +993,12 @@ function onAction(id) {
   } else if (k === 'm') { S.meet.a = null; meetLijn.visible = false; puntenGroep.clear(); }
   else if (k === 'n') { if (v === 'wis') { S.notities.pop(); LS.set('notes:' + S.entry.id, S.notities); tekenNotities(); updateZichtbaarheid(); } else S.notitieType = v; }
   else if (k === 'f') { S.fase = v === '0' ? 0 : Math.max(0, Math.min(5, S.fase + (v === '+' ? 1 : -1))); $('fase').value = S.fase; $('faseNaam').textContent = FASEN[S.fase]; updateZichtbaarheid(); }
+  else if (k === 'nv') {
+    if (v === 'verplaats') { S.bijstellen = !S.bijstellen; S.panelMelding = S.bijstellen ? 'Verplaatsen aan: linker joystick schuift, rechter draait en regelt de hoogte.' : 'Verplaatsen uit.'; }
+    else if (v === 'stap') { S.kalGrof = !S.kalGrof; }
+    else if (v === 'begin') { zetNiveau(null); }
+    else { zetNiveau(+v); }
+  }
   else if (k === 'pr') { panel.mesh.visible = false; }
   panelUpdate();
 }
@@ -1452,7 +1493,7 @@ function xrUpdate(frame, dt) {
   }
   // stap 2 van de kalibratie: met de joysticks bijstellen (alleen als het aan staat)
   // in VR verplaatsen de sticks jou door het gebouw, behalve als je het model aan het bijstellen bent
-  if (S.vr && !(S.mode === 'kalibreren' && S.bijstellen) && S.basisRef) {
+  if (S.vr && !(S.bijstellen && (S.mode === 'kalibreren' || S.mode === 'niveau')) && S.basisRef) {
     vrHelpers();
     const C = S.comfort, gl = L?.source?.gamepad, gr = R?.source?.gamepad;
     const snel = (VR_SNELHEID[C.snelheid] || 1.8) * (gl?.buttons?.[0]?.pressed ? 2.5 : 1);
@@ -1504,7 +1545,7 @@ function xrUpdate(frame, dt) {
       if (S.vrTik > 0.33) { S.vrTik = 0; panelUpdate(); }
     }
   }
-  if (S.mode === 'kalibreren' && S.bijstellen) {
+  if (S.bijstellen && (S.mode === 'kalibreren' || S.mode === 'niveau')) {
     const fwd = V3(0, 0, -1).transformDirection(cam.matrixWorld).setY(0).normalize(), rgt = V3().crossVectors(fwd, V3(0, 1, 0));
     const gl = L?.source?.gamepad, gr = R?.source?.gamepad;
     const ax = (gp, i) => { const v = gp?.axes?.[i] || 0; return Math.abs(v) < 0.15 ? 0 : Math.sign(v) * v * v; };
@@ -1515,8 +1556,10 @@ function xrUpdate(frame, dt) {
       const c = projMidden();
       const T = new THREE.Matrix4().makeTranslation(mv.x, up, mv.z).multiply(new THREE.Matrix4().makeTranslation(c.x, 0, c.z)).multiply(new THREE.Matrix4().makeRotationY(rot)).multiply(new THREE.Matrix4().makeTranslation(-c.x, 0, -c.z));
       root.matrix.premultiply(T); root.matrixWorldNeedsUpdate = true; S.anchor = null;
-      if (S.kalMatrix && !/handmatig/.test(S.kalBron || '')) S.kalBron = (S.kalBron || 'handmatig') + ' + handmatig';
-      else if (!S.kalMatrix) S.kalBron = 'handmatig';
+      if (S.mode === 'kalibreren') {
+        if (S.kalMatrix && !/handmatig/.test(S.kalBron || '')) S.kalBron = (S.kalBron || 'handmatig') + ' + handmatig';
+        else if (!S.kalMatrix) S.kalBron = 'handmatig';
+      }
       S.kalTik = (S.kalTik || 0) + dt;
       if (S.kalTik > 0.25) { S.kalTik = 0; panelUpdate(); }   // de uitlezing vier keer per seconde verversen
     }

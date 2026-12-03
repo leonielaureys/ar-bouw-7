@@ -1,0 +1,19 @@
+{
+ "id": "ufo-revit",
+ "naam": "Ufo – Revit-model",
+ "soort": "gebouw",
+ "status": "revit",
+ "ifc": "ufo-revit.ifc",
+ "laagstePeil": -14.42,
+ "voetpeil": 0.0,
+ "beschrijving": "Rechtstreekse IFC-export uit het Revit-model van het Ufo (Revit 27.2, IFC2x3, gedeelde coördinaten). 6789 elementen met geometrie: 1309 wanden, 87 vliesgevels met 3106 stijlen en 1377 panelen, 202 kolommen, 106 vloeren, 68 deuren, 28 trappen, en 2 stramienen met 32 assen. Negen niveaus, van de parking op −7,14 tot de top van de serre op +22,89. In AR staat niveau 0 op je voeten.",
+ "bron": "Export uit Ufo.rvt, 4 december 2026 — Autodesk Revit 27.2.0.39",
+ "markers": [],
+ "verschilMetHetOpgebouwdeModel": {
+  "nulpunt": "Beide modellen staan op hetzelfde nulpunt: de beste verschuiving tussen de twee is 1 cm in x en 1 cm in y.",
+  "overeenkomst": "Niveau −1: 99 van de 100 wanden van het opgebouwde model vallen binnen 3 cm samen met een Revit-wand. Niveau +1: 77 van de 79 (97 %). Niveau −2 (parking) wijkt het meest af: 29 % binnen 3 cm, 82 % binnen 50 cm.",
+  "stapeling": "Dat wanden niet overal op elkaar staan, zit ook in het Revit-model zelf: tussen −7,14 en −3,91 staan daar 13 van de 241 wanden exact in lijn, tussen +5,27 en +9,18 is dat 252 van de 347 (73 %) en tussen +9,18 en +13,09 120 van de 147 (82 %). Het is dus het gebouw, niet de omzetting.",
+  "watErbijkomt": "De Revit-export heeft wat het opgebouwde model niet heeft: vliesgevels met stijlen en panelen, trappen, deuren als echte deuren, en de stramienlijnen.",
+  "watErontbreekt": "Geen wapening en geen technieken: die zitten alleen in het opgebouwde model (kaart \"Ufo – volledig gebouw\")."
+ }
+}

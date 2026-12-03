@@ -128,6 +128,7 @@ export async function loadIFC(buffer, naam = 'model.ifc', onProgress = () => {})
   };
   a.StreamAllMeshes(id, verwerk);
   try { a.StreamAllMeshesWithTypes(id, [WebIFC.IFCSPACE], verwerk); } catch (e) { console.warn('geen ruimtes', e); }
+  const niveaus = leesNiveaus(a, WebIFC, id);
   a.CloseModel(id);
 
   // ---------- samenvoegen per laag ----------
@@ -159,7 +160,7 @@ export async function loadIFC(buffer, naam = 'model.ifc', onProgress = () => {})
 
   // model op de vloer zetten (laagste punt = 0 niet forceren: Revit-niveau 0 blijft 0)
   const box = new THREE.Box3().setFromObject(group);
-  return { group, picks, elementen, leidingen: [], rapport: [`IFC-model ${naam}: ${aantal} elementen in ${picks.length} tekenlagen`, `Afmetingen: ${fmtv(box.getSize(new THREE.Vector3()))} m`], box };
+  return { group, picks, elementen, niveaus, leidingen: [], rapport: [`IFC-model ${naam}: ${aantal} elementen in ${picks.length} tekenlagen`, `Afmetingen: ${fmtv(box.getSize(new THREE.Vector3()))} m`], box };
 }
 const LAAGKLEUR = { wapening: 0xff3b30, elektriciteit: 0xffd400, afvoer: 0xff8c1a, ventilatie: 0x7fe3d0, water: 0x29b6f6, verwarming: 0xc86bff, brand: 0xff2d55 };
 const fmtv = v => `${v.x.toFixed(2)} × ${v.z.toFixed(2)} × ${v.y.toFixed(2)}`;
@@ -252,6 +253,51 @@ export async function githubModellen() {
 }
 
 /** expressID -> materiaalnamen (uit IfcRelAssociatesMaterial, ook via lagen/types) */
+/** Hoeveel meter is één lengte-eenheid van dit bestand? Een Revit-export staat vaak in
+ *  centimeters of millimeters, terwijl de geometrie die web-ifc teruggeeft in meter staat.
+ *  Zonder deze factor komt een verdieping op +527 in plaats van +5,27 te liggen. */
+function lengteFactor(a, W, id) {
+  const PREFIX = { EXA: 1e18, PETA: 1e15, TERA: 1e12, GIGA: 1e9, MEGA: 1e6, KILO: 1e3, HECTO: 100, DECA: 10, DECI: 0.1, CENTI: 0.01, MILLI: 1e-3, MICRO: 1e-6, NANO: 1e-9 };
+  try {
+    const ids = a.GetLineIDsWithType(id, W.IFCSIUNIT);
+    for (let i = 0; i < ids.size(); i++) {
+      const u = a.GetLine(id, ids.get(i));
+      if ((u?.UnitType?.value || u?.UnitType) !== 'LENGTHUNIT') continue;
+      const p = u?.Prefix?.value || u?.Prefix;
+      return p && PREFIX[p] ? PREFIX[p] : 1;
+    }
+  } catch (e) { console.warn('lengte-eenheid niet gevonden', e); }
+  try {   // inch, foot: IfcConversionBasedUnit met een factor naar de SI-eenheid
+    const ids = a.GetLineIDsWithType(id, W.IFCCONVERSIONBASEDUNIT);
+    for (let i = 0; i < ids.size(); i++) {
+      const u = a.GetLine(id, ids.get(i));
+      if ((u?.UnitType?.value || u?.UnitType) !== 'LENGTHUNIT') continue;
+      const v = Number(u?.ConversionFactor?.ValueComponent?.value);
+      if (Number.isFinite(v) && v > 0) return v;
+    }
+  } catch { /* dan maar meter */ }
+  return 1;
+}
+
+/** De verdiepingen van het gebouw, op hoogte gesorteerd: naam en peil in meter. */
+function leesNiveaus(a, W, id) {
+  const uit = [];
+  const f = lengteFactor(a, W, id);
+  try {
+    const ids = a.GetLineIDsWithType(id, W.IFCBUILDINGSTOREY);
+    for (let i = 0; i < ids.size(); i++) {
+      const st = a.GetLine(id, ids.get(i));
+      const ruw = Number(st?.Elevation?.value ?? st?.Elevation ?? NaN);
+      if (!Number.isFinite(ruw)) continue;
+      const peil = ruw * f;
+      uit.push({ naam: st?.Name?.value || st?.LongName?.value || ('peil ' + peil.toFixed(2)), peil });
+    }
+  } catch (e) { console.warn('geen verdiepingen gevonden', e); }
+  uit.sort((x, y) => x.peil - y.peil);
+  // twee verdiepingen op (bijna) dezelfde hoogte zijn er in de bril maar één
+  return uit.filter((n, i) => i === 0 || n.peil - uit[i - 1].peil > 0.3);
+}
+
 function leesMaterialen(a, W, id) {
   const map = new Map();
   const namen = (o, diepte = 0, uit = new Set()) => {
