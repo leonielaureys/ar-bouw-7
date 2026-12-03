@@ -75,6 +75,13 @@ select { font:inherit; background:#243041; color:var(--tekst); border:1px solid 
 .kaart .rij { margin-top:6px; }
 .kaart .klein { font-size:12.5px; padding:5px 9px; }
 .leeg { color:var(--zacht); font-size:13px; padding:10px; border:1px dashed var(--lijn); border-radius:10px; }
+#laadScherm { position:fixed; inset:0; z-index:12; background:rgba(8,12,18,.86); display:flex; align-items:center; justify-content:center; }
+#laadScherm .laadvak { display:flex; flex-direction:column; align-items:center; gap:10px; padding:28px 34px; border-radius:14px; background:#141b26; border:1px solid #27354a; min-width:min(360px, 86vw); text-align:center; }
+#laadScherm b { font-size:17px; }
+#laadScherm small { color:#8fa0b4; font-variant-numeric:tabular-nums; }
+#laadScherm .spin { width:34px; height:34px; border-radius:50%; border:3px solid #27354a; border-top-color:#4da3ff; animation:draai 0.9s linear infinite; }
+@keyframes draai { to { transform:rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #laadScherm .spin { animation-duration:3s; } }
 #startScherm { position:fixed; inset:0; z-index:9; background:var(--bg); overflow:auto; display:flex; align-items:center; justify-content:center; padding-block:24px; padding-left:max(16px, env(safe-area-inset-left, 0px)); padding-right:max(16px, env(safe-area-inset-right, 0px)); }
 .startBinnen { width:min(1040px, 100%); }
 .startTitel { font-size:34px; text-transform:none; letter-spacing:0; color:var(--tekst); margin:0 0 6px; }
@@ -188,6 +195,13 @@ select { font:inherit; background:#243041; color:var(--tekst); border:1px solid 
     <h2>Rekennota (voorontwerp)</h2>
     <div id="rapport" class="zacht"></div>
   </section>
+</div>
+<div id="laadScherm" hidden role="status" aria-live="polite">
+  <div class="laadvak">
+    <div class="spin" aria-hidden="true"></div>
+    <b id="laadNaam">Model laden…</b>
+    <small id="laadTekst">Even geduld, het bestand wordt ingelezen.</small>
+  </div>
 </div>
 <div id="startScherm" role="dialog" aria-label="Hoofdmenu">
   <div class="startBinnen">

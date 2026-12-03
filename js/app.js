@@ -97,17 +97,28 @@ async function laadLijst() {
   tekenLijst();
 }
 // hulp bij het testen: ?debug in de url legt de toestand bloot
-if (location.search.includes('debug')) { window.S = S; window.THREE = THREE; window.__root = root; }
+if (location.search.includes('debug')) { window.S = S; window.THREE = THREE; window.__root = root; window.__act = onAction; }
 const tabVan = p => p.bron === 'vast' ? 'db' : p.soort === 'ifc' ? 'ifc' : p.bron === 'lokaal' ? 'scan' : 'db';
 function kiesTab(t, bewaar = true) {
   for (const k of ['db', 'scan', 'ifc']) { $('tab-' + k).hidden = k !== t; $('tabbtn-' + k).setAttribute('aria-selected', String(k === t)); }
   if (bewaar) LS.set('tab', t);
 }
 document.querySelectorAll('.tab').forEach(b => { b.onclick = () => kiesTab(b.dataset.tab); });
+// ---------- laadscherm ----------
+// Vroeger bleef het startscherm gewoon staan terwijl een model inlaadde; dat zag eruit alsof de app
+// terugsprong naar het begin. Nu komt er een scherm met de naam van het model en de voortgang.
+function toonLaad(naam, tekst) {
+  const el = $('laadScherm'); if (!el) return;
+  if (naam === false) { el.hidden = true; return; }
+  $('laadNaam').textContent = naam || 'Model laden…';
+  if (tekst !== undefined) $('laadTekst').textContent = tekst;
+  el.hidden = false;
+}
 // ---------- hoofdmenu (startscherm) ----------
 function toonStart(aan) {
   $('startScherm').hidden = !aan;
   if (aan) {
+    toonLaad(false);   // terug naar het menu: geen laadscherm meer over het startscherm
     const tel = t => S.projecten.filter(p => tabVan(p) === t).length;
     $('telDb').textContent = `${tel('db')} lokalen`; $('telScan').textContent = `${tel('scan')} eigen project(en)`; $('telIfc').textContent = `${tel('ifc')} IFC-model(len)`;
     setTimeout(() => document.querySelector('.tegel')?.focus(), 0);
@@ -135,8 +146,9 @@ function tekenLijst() {
       q.onclick = (e) => { e.stopPropagation(); toonQR(p); };
       r.appendChild(q); d.appendChild(r);
     }
-    d.onclick = () => openProject(p);
-    d.onkeydown = (e) => { if (e.key === 'Enter') openProject(p); };
+    const kies = () => { toonStart(false); openProject(p); };
+    d.onclick = kies;
+    d.onkeydown = (e) => { if (e.key === 'Enter') kies(); };
     lijsten[tabVan(p)].appendChild(d);
   }
   for (const [k, el] of Object.entries(lijsten)) if (!el.children.length) el.innerHTML = `<div class="leeg">${{ db: 'Nog geen vaste lokalen.', scan: 'Nog geen eigen projecten. Maak er hierboven een aan.', ifc: 'Nog geen IFC-modellen. Upload er een.' }[k]}</div>`;
@@ -167,6 +179,9 @@ async function openProject(p, { stil = false, achtergrond = false } = {}) {
   const tok = S.openTok = (S.openTok || 0) + 1;
   const verouderd = () => tok !== S.openTok;   // er werd intussen een ander project gekozen
   if (achtergrond) p.achtergrond = true;
+  // het startscherm is al weg: laat zien dat er geladen wordt, anders lijkt het alsof de app terugspringt
+  if (!achtergrond) toonLaad(p.naam, 'Model voorbereiden…');
+  const klaar = () => { if (!verouderd()) toonLaad(false); };   // enkel de laatste keuze mag het scherm sluiten
   S.entry = p; if (!achtergrond) LS.set('laatste', p.id);
   if (!stil) kiesTab(tabVan(p));
   S.highlight = null; S.anchor = null;
@@ -177,6 +192,7 @@ async function openProject(p, { stil = false, achtergrond = false } = {}) {
     if (S.data.ifcBron?.lokaal) await laadLokaalIFC(S.data.ifcBron, verouderd);
   } else {
     melding('IFC laden…');
+    toonLaad(p.naam, 'Bestand ophalen…');
     try {
       let buf = p.bron === 'vast' ? null : await IDB.get(p.naam);
       if (!buf && p.url) {
@@ -188,15 +204,17 @@ async function openProject(p, { stil = false, achtergrond = false } = {}) {
       }
       if (verouderd()) return;
       if (!buf) throw new Error('bestand niet gevonden');
+      toonLaad(p.naam, 'Model inlezen…');
       const { loadIFC } = await import('./ifc.js');
       S.data = { id: p.id, naam: p.naam, soort: 'ifc', markers: p.basis?.markers || [], beschrijving: p.basis?.beschrijving, bron: p.basis?.bron };
-      const model = await loadIFC(buf, p.naam, n => { if (!verouderd()) melding(`IFC laden… ${n} elementen`); });
+      const model = await loadIFC(buf, p.naam, n => { if (!verouderd()) { melding(`IFC laden… ${n} elementen`); toonLaad(p.naam, `${n} elementen ingelezen…`); } });
       if (verouderd()) return;
       S.model = model;
       const b = S.model.box; S.model.group.position.set(-(b.min.x + b.max.x) / 2 + 0, -b.min.y + (p.basis?.laagstePeil || 0) - (p.basis?.voetpeil || 0), -(b.min.z + b.max.z) / 2); // vast gebouwmodel: gelijkvloers op je voeten
       root.add(S.model.group);
       if (p.basis?.soort !== 'gebouw' && ($('ifcWap').checked || $('ifcTech').checked)) { // volledig gebouw: enkel het model (licht genoeg voor de Quest)
         melding('Wapening en technieken genereren…');
+        toonLaad(p.naam, 'Wapening en technieken berekenen…');
         await new Promise(r => setTimeout(r, 30));
         const { genereerUitIFC } = await import('./ifcgen.js');
         const gen = genereerUitIFC(S.model.elementen, { wapening: $('ifcWap').checked, technieken: $('ifcTech').checked, onbekendIsBeton: $('ifcBeton').checked, vloerverwarming: $('ifcVV').checked });
@@ -207,9 +225,10 @@ async function openProject(p, { stil = false, achtergrond = false } = {}) {
         S.model.rapport.push(...gen.rapport);
       }
       melding(`${p.naam}: ${S.model.elementen.length} IFC-elementen geladen`, 3000);
-    } catch (e) { if (!verouderd()) melding('IFC kon niet laden: ' + e.message, 6000); console.error(e); return; }
+    } catch (e) { if (!verouderd()) melding('IFC kon niet laden: ' + e.message, 6000); console.error(e); klaar(); toonStart(true); return; }
     if (verouderd()) return;
   }
+  klaar();
   S.markers = [...(S.data.markers || []).map(m => markerUitJson(m)).filter(Boolean), ...LS.get('markers:' + p.id, [])];
   S.notities = LS.get('notes:' + p.id, []);
   tekenNotities();
@@ -737,8 +756,10 @@ function panelUpdate() {
     }
   } else if (m === 'verkennen') {
     for (const [k, l] of Object.entries(LAGEN)) if (k !== 'ifc' || !ruimte) acts.push({ id: 'laag:' + k, label: l.naam, active: S.lagen[k] !== false, kleur: '#' + l.kleur.toString(16).padStart(6, '0') });
-    acts.push({ id: 'labels', label: 'Labels', active: S.labels }, { id: 'v:terug', label: 'Terug op zijn plaats', disabled: !S.verplaatst || !S.kalMatrix }, { id: 'stop', label: 'Stop AR', kleur: '#ff5b5b' });
-    info += S.hoverInfo || 'Wijs met de straal naar een leiding of element voor info.\nWandelen zonder te stappen: linker joystick = verplaatsen, rechter joystick = draaien. "Terug op zijn plaats" zet het model terug.';
+    acts.push({ id: 'labels', label: 'Labels', active: S.labels }, { id: 'v:terug', label: 'Terug op zijn plaats', disabled: !S.verplaatst || !S.kalMatrix }, { id: 'stop', label: S.vr ? 'Stop VR' : 'Stop AR', kleur: '#ff5b5b' });
+    info += S.hoverInfo || ('Wijs met de straal naar een leiding of element voor info.\n'
+      + 'Met de lagen hierboven zet je structuur, wapening en technieken los aan en uit.'
+      + (S.vr ? '' : '\nWandelen zonder te stappen: linker joystick = verplaatsen, rechter joystick = draaien.'));
   } else if (m === 'rondgang') {
     S.rg ||= 0; const st = RONDGANG[S.rg];
     if (!ruimte) info += 'De rondgang is er voor ruimte-projecten (database of eigen project).';
