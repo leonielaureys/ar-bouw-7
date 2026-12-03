@@ -219,6 +219,7 @@ async function openProject(p, { stil = false, achtergrond = false } = {}) {
   updateZichtbaarheid(); tekenLijst(); tekenRechts();
   planMesh?.parent?.remove(planMesh); planMesh = null; tekenPlan();
   $('btnAR').disabled = false; $('btnAR').classList.toggle('uit', !S.xrOK);
+  $('btnVR').disabled = false; $('btnVR').classList.toggle('uit', !S.vrOK);
   if (panel && !session) panelUpdate();
   if (!stil) document.title = 'AR-Bouw · ' + p.naam;
 }
@@ -524,29 +525,56 @@ function rayFrom(st) {
 const rechts = () => ctrls.find(s => s.source?.handedness === 'right') || ctrls.find(s => s.source);
 const links = () => ctrls.find(s => s.source?.handedness === 'left');
 
-async function startAR() {
+/** De vloer en de achtergrond die je in VR ziet: in AR kijk je door de bril naar de echte kamer,
+ *  in VR is er niets, en dan zweeft het model in het zwart. */
+let vrVloer = null;
+function vrDecor(aan) {
+  if (aan && !vrVloer) {
+    vrVloer = new THREE.Mesh(new THREE.CircleGeometry(120, 64).rotateX(-Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0x20262e, roughness: 1 }));
+    vrVloer.name = 'VR-vloer'; vrVloer.renderOrder = -1; scene.add(vrVloer);
+  }
+  if (vrVloer) vrVloer.visible = aan;
+  if (aan) {
+    const b = new THREE.Box3().setFromObject(root);
+    if (vrVloer && isFinite(b.min.y)) vrVloer.position.y = Math.min(0, b.min.y) - 0.02;
+    scene.background = new THREE.Color(0x0b1016);
+  } else scene.background = null;
+}
+
+async function startAR(modus = 'ar') {
   if (!S.data) return;
+  const vr = modus === 'vr';
   try {
-    session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'plane-detection', 'anchors', 'hit-test'] });
+    session = vr
+      ? await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'bounded-floor'] })
+      : await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking', 'plane-detection', 'anchors', 'hit-test'] });
   } catch (e) {
     const inClaude = !!(window.AR_CFG?.artifact || window.AR_CFG?.demo);
+    const M = vr ? 'VR' : 'AR';
     melding(!navigator.xr ? 'Dit toestel heeft geen WebXR. Open de app in de browser van de Meta Quest 3.'
-      : inClaude ? 'AR kon niet starten binnen deze Claude-pagina (' + e.message + '). Open de app via je GitHub-site in de Quest-browser.'
-      : 'AR kon niet starten: ' + e.message, 9000);
+      : inClaude ? M + ' kon niet starten binnen deze Claude-pagina (' + e.message + '). Open de app via je GitHub-site in de Quest-browser.'
+      : M + ' kon niet starten: ' + e.message, 9000);
     return;
   }
+  S.vr = vr;
   renderer.xr.setReferenceSpaceType('local-floor');
   await renderer.xr.setSession(session);
   refSpace = renderer.xr.getReferenceSpace();
+  S.basisRef = refSpace; S.vrPos = { x: 0, y: 0, z: 0, draai: 0 };
   S.kalBron = null; S.autoGeprobeerd = false; S.autoTeller = 0; S.floorScan = false; S.diagStart = performance.now(); S.diagGemeld = false;
-  scene.background = null;
+  vrDecor(vr);
   if (!panel) { panel = new Panel(); scene.add(panel.mesh); }
   if (!ctrls.length) setupControllers();
   S.panelVrij = false; panel.mesh.visible = true;
-  session.addEventListener('end', () => { scanGroep.clear(); session = null; zetSnede(false); S.snede = null; resize(); S.anchor = null; melding('AR gestopt. Wijzigingen zijn bewaard op dit toestel.'); });
+  session.addEventListener('end', () => { scanGroep.clear(); session = null; S.vr = false; vrDecor(false); zetSnede(false); S.snede = null; resize(); S.anchor = null; melding((vr ? 'VR' : 'AR') + ' gestopt. Wijzigingen zijn bewaard op dit toestel.'); });
   // startpositie
   const uuid = LS.get('anchor:' + S.entry.id);
-  if (S.pendingMarker) { S.mode = 'kalibreren'; startSub('qr'); }
+  if (vr) {
+    zetStart();
+    S.panelMelding = 'VR: je staat midden in het model. Linkerstick = lopen, rechterstick = draaien, '
+      + 'voor/achter op de rechterstick = omhoog en omlaag. Uitlijnen hoeft niet.';
+  } else if (S.pendingMarker) { S.mode = 'kalibreren'; startSub('qr'); }
   else if (uuid && session.restorePersistentAnchor) {
     try { S.anchor = await session.restorePersistentAnchor(uuid); S.panelMelding = 'Positie hersteld van vorige keer (anchor). Controleer en verfijn indien nodig.'; } catch { S.panelMelding = 'Bewaarde positie niet gevonden — kalibreer via QR of 2 hoeken.'; zetStart(); }
   } else { zetStart(); S.panelMelding = 'Model voorlopig rond jou geplaatst. Kies Kalibreren om uit te lijnen.'; }
@@ -571,7 +599,9 @@ function panelUpdate() {
     if (!S.menuCat) {
       for (const [k, l] of Object.entries(cats)) acts.push({ id: 'menu:cat:' + k, label: l, kleur: '#4da3ff' });
       acts.push({ id: 'stop', label: 'Stop AR', kleur: '#ff5b5b' });
-      info += `Hoofdmenu. Nu open: ${S.data?.naam || '—'}.\nDatabase = vaste lokalen · Eigen project = ingemeten met de bril · Revit = je IFC-modellen.`;
+      info += `Hoofdmenu. Nu open: ${S.data?.naam || '—'}.\n` + (S.vr
+        ? 'VR: het model staat in een lege ruimte, uitlijnen hoeft niet. Linkerstick = lopen, rechterstick = draaien, voor/achter op de rechterstick = omhoog en omlaag. A of X ingedrukt = vier keer sneller.'
+        : 'Database = vaste lokalen · Eigen project = ingemeten met de bril · Revit = je IFC-modellen.');
     } else {
       const lijst = S.projecten.filter(p => tabVan(p) === S.menuCat).slice(0, 11);
       lijst.forEach(p => acts.push({ id: 'menu:proj:' + S.projecten.indexOf(p), label: p.naam, active: S.entry?.id === p.id }));
@@ -639,10 +669,12 @@ function panelUpdate() {
     info += 'Grote labels. Menu terug: knop Y (links) of B (rechts).';
   }
   const af = m === 'kalibreren' ? kalAfwijking() : null;
-  const statusTekst = af && af.iets
-    ? `\u0394 ${(af.vlak * 100).toFixed(0)} cm \u00b7 ${nl(af.draai, 1, true)}\u00b0 \u00b7 ${nl(af.hoogte * 100, 0, true)} cm`
-    : (S.kalBron ? 'uitgelijnd: ' + S.kalBron : 'niet uitgelijnd');
-  panel.set({ acols: m === 'menu' && S.menuCat ? 2 : 4, title: S.data?.naam || 'AR-Bouw', status: statusTekst, statusKleur: af && af.iets ? '#8cc4ff' : S.kalBron ? '#5be38f' : '#ffb340', modes: MODES, activeMode: m, actions: acts, info, plan: m === 'kalibreren' && S.sub === 'hoeken' && ruimte ? { poly: S.data.ruimte.vloer, hl: S.punten.length } : null });
+  const statusTekst = S.vr
+    ? `VR \u00b7 hoogte ${nl(S.vrPos?.y || 0, 1, true)} m t.o.v. de startvloer`
+    : af && af.iets
+      ? `\u0394 ${(af.vlak * 100).toFixed(0)} cm \u00b7 ${nl(af.draai, 1, true)}\u00b0 \u00b7 ${nl(af.hoogte * 100, 0, true)} cm`
+      : (S.kalBron ? 'uitgelijnd: ' + S.kalBron : 'niet uitgelijnd');
+  panel.set({ acols: m === 'menu' && S.menuCat ? 2 : 4, title: S.data?.naam || 'AR-Bouw', status: statusTekst, statusKleur: S.vr ? '#c08cff' : af && af.iets ? '#8cc4ff' : S.kalBron ? '#5be38f' : '#ffb340', modes: MODES, activeMode: m, actions: acts, info, plan: m === 'kalibreren' && S.sub === 'hoeken' && ruimte ? { poly: S.data.ruimte.vloer, hl: S.punten.length } : null });
 }
 function kalibratieTekst() {
   const t = {
@@ -1230,6 +1262,29 @@ function xrUpdate(frame, dt) {
     } else if (Math.abs(rx) < 0.3) S.draaiVast = false;
   }
   // stap 2 van de kalibratie: met de joysticks bijstellen (alleen als het aan staat)
+  // in VR verplaatsen de sticks jou door het gebouw, behalve als je het model aan het bijstellen bent
+  if (S.vr && !(S.mode === 'kalibreren' && S.bijstellen) && S.basisRef) {
+    const gl = L?.source?.gamepad, gr = R?.source?.gamepad;
+    const ax = (gp, i) => { const v = gp?.axes?.[i] || 0; return Math.abs(v) < 0.18 ? 0 : Math.sign(v) * v * v; };
+    const snel = (L?.source?.gamepad?.buttons?.[1]?.pressed || R?.source?.gamepad?.buttons?.[1]?.pressed) ? 4 : 1;
+    const zij = ax(gl, 2), voor = ax(gl, 3), draai = ax(gr, 2), hoog = -ax(gr, 3);
+    if (zij || voor || draai || hoog) {
+      const kop = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ').y + S.vrPos.draai;
+      const v = 2.2 * snel * dt;                       // ongeveer wandelsnelheid, 4× met de A/X-knop
+      S.vrPos.x += (Math.cos(kop) * zij - Math.sin(kop) * voor) * v;
+      S.vrPos.z += (Math.sin(kop) * zij + Math.cos(kop) * voor) * v;
+      S.vrPos.y += hoog * 1.6 * snel * dt;
+      S.vrPos.draai -= draai * 1.6 * dt;
+      const q = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), -S.vrPos.draai);
+      const p = V3(-S.vrPos.x, -S.vrPos.y, -S.vrPos.z).applyQuaternion(q);
+      try {
+        renderer.xr.setReferenceSpace(S.basisRef.getOffsetReferenceSpace(
+          new XRRigidTransform({ x: p.x, y: p.y, z: p.z }, { x: q.x, y: q.y, z: q.z, w: q.w })));
+      } catch (e) { /* niet elke browser laat dit toe */ }
+      S.vrTik = (S.vrTik || 0) + dt;
+      if (S.vrTik > 0.33) { S.vrTik = 0; panelUpdate(); }
+    }
+  }
   if (S.mode === 'kalibreren' && S.bijstellen) {
     const fwd = V3(0, 0, -1).transformDirection(cam.matrixWorld).setY(0).normalize(), rgt = V3().crossVectors(fwd, V3(0, 1, 0));
     const gl = L?.source?.gamepad, gr = R?.source?.gamepad;
@@ -1285,7 +1340,11 @@ function xrUpdate(frame, dt) {
 // ---------------- 2D-knoppen ----------------
 $('btnAR').onclick = () => {
   if (!S.data) { melding('Kies eerst een project.'); return; }
-  startAR(); // altijd proberen: in een ingesloten pagina meldt de browser soms ten onrechte "niet ondersteund"
+  startAR('ar'); // altijd proberen: in een ingesloten pagina meldt de browser soms ten onrechte "niet ondersteund"
+};
+$('btnVR').onclick = () => {
+  if (!S.data) { melding('Kies eerst een project.'); return; }
+  startAR('vr');
 };
 $('btnQR').onclick = async () => {
   $('qrModal').style.display = 'flex'; $('qrMsg').textContent = '';
@@ -1396,7 +1455,11 @@ function demoModus() {
   resize();
   renderer.setAnimationLoop(loop);
   S.xrOK = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(() => false));
-  $('xrStatus').textContent = S.xrOK ? 'AR beschikbaar ✓' : 'AR niet beschikbaar op dit toestel — 3D-voorbeeld';
+  S.vrOK = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-vr').catch(() => false));
+  $('xrStatus').textContent = S.xrOK && S.vrOK ? 'AR en VR beschikbaar ✓'
+    : S.xrOK ? 'AR beschikbaar ✓ (geen VR op dit toestel)'
+    : S.vrOK ? 'VR beschikbaar ✓ (geen AR op dit toestel)'
+    : 'Geen AR of VR op dit toestel — 3D-voorbeeld';
   if (window.AR_CFG?.demo) demoModus();
   if (window.AR_CFG?.artifact) {
     for (const id of ['btnQR', 'btnBladen']) $(id).hidden = true;

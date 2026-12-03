@@ -47,6 +47,21 @@ Uit de foto's van het lokaal (16/11/2026) kwamen er dingen bij die niet op plan 
 **regenwaterafvoeren** in de hoeken van de traveeën. De vrije hoogte onder het verlaagd plafond was niet betrouwbaar te meten op
 foto; die staat in `vr-lokaal-magnel.json` onder `nogOpTeMeten`.
 
+## AR of VR
+Twee knoppen op de balk:
+
+- **Start AR** — het model ligt over je echte omgeving. Daarvoor moet je het uitlijnen (zie hieronder)
+  en sta je best in het gebouw zelf.
+- **Start VR** — het model staat in een lege ruimte, met een donkere vloer eronder. Uitlijnen hoeft
+  niet: je begint midden in het model, op de hoofdvloer. Je verplaatst jezelf met de sticks:
+  **links = lopen**, **rechts = draaien**, **voor/achter op de rechterstick = omhoog en omlaag** (zo ga je
+  van verdieping naar verdieping), en **A of X ingedrukt = vier keer sneller**. Rechtsboven in het paneel
+  lees je op welke hoogte je zit ten opzichte van de startvloer.
+
+Alle modi werken in allebei, behalve wat de echte kamer nodig heeft: de ruimte-scan en het uitlijnen op
+hoeken of QR hebben in VR geen betekenis en staan daar uit. Zet je in VR toch *Bijstellen* aan in
+Kalibreren, dan verplaatsen de sticks weer het model in plaats van jezelf.
+
 ## Kalibreren — twee stappen
 **Kalibreren** is een eigen knop in het bedieningspaneel. De knoppen staan in twee rijen, in de volgorde waarin je ze gebruikt.
 
