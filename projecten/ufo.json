@@ -291,5 +291,13 @@
   "overgezet": "uit het vorige UFO-model, met een starre draaiing van 7,034° en een verschuiving van (-9,43; -18,28) m; de zes kolommen vallen samen tot op 0,6 cm",
   "let op": "W5 tekent daar een ovale kolom van 860 × 320 mm; dit model heeft op die plaats een rechthoekige kolom van 1400 × 400 mm uit de plattegrond. De kooi volgt W5.",
   "ontbreekt": "alle overige wapening: de bladen W1 t.e.m. W84 zijn geïnventariseerd (zie wapeningBladen) maar nog niet in het model verwerkt"
+ },
+ "techniekenInModel": {
+  "status": "AANNAME — er is geen elektriciteits-, HVAC- of sanitair plan van het Ufo",
+  "watErinZit": "6 kabelbanen (één per niveau), 6 groepen verlichtingsarmaturen, 3 ventilatiekanalen, 4 groepen luchtroosters en 3 groepen radiatoren",
+  "bijgesneden": "De kabelbanen waren getekend als een raster over de volledige rechthoek van elke verdieping. Op niveau +3 liep 46 % daarvan boven het dak van vleugel D-A (dak op 13,11 m, kabelbaan op 16,37 m) en op elk niveau liep een strook naast de oostgevel in de open lucht. Alles zonder vloer eronder én dak erboven is weggesneden; 537 armaturen buiten de plattegrond zijn verwijderd.",
+  "controle": "Na het bijsnijden hangt geen enkel stuk nog buiten het gebouw (nagerekend per hoekpunt tegenover de werkelijke omtrek van de vloer- en dakplaten).",
+  "pset": "Elk techniekelement draagt de property set AR_Bouw_Herkomst met Status, Onderdeel, Wat, Bron en Controle, zodat in de bril te zien is dat het geen plangegeven is.",
+  "nietGebruiken": "Niet gebruiken om te boren of te zagen: tracés zijn schematisch en niet nagemeten."
  }
 }

@@ -1,5 +1,6 @@
 // app.js — AR-Bouw: projecten, 3D-voorbeeld op pc, AR op Meta Quest 3 (WebXR)
 import * as THREE from 'three';
+import { stukVan, geoVanStuk } from './ifc.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
 import { XRHandModelFactory } from 'three/addons/webxr/XRHandModelFactory.js';
@@ -282,6 +283,9 @@ async function laadLokaalIFC(bron, verouderd = () => false) {
     }
     for (const o of model.group.children) if (o.userData) o.userData.uitIFC = true;
     S.lokaalModel = model; S.ifcVervangt = true;
+    // het echte IFC-lokaal verving de opgebouwde structuur, maar stond niet in de aanwijslijst:
+    // daardoor gaf "Verkennen" altijd "niets geraakt" in een lokaal met eigen IFC-uitsnede
+    if (S.model?.picks) S.model.picks.push(...model.picks);
     root.add(model.group);
     updateZichtbaarheid();
     melding(`Lokaalmodel uit de plannen: ${model.elementen.length} elementen.`);
@@ -307,7 +311,7 @@ function updateZichtbaarheid() {
 }
 function zetSnede(aan) {
   root.traverse(o => { if (o.material && !Array.isArray(o.material)) { const want = aan ? [snedeVlak] : null; if (o.material.clippingPlanes !== want) { o.material.clippingPlanes = want; o.material.needsUpdate = true; } } });
-  if (S.highlight?.userData.origMat) { S.highlight.userData.origMat.clippingPlanes = aan ? [snedeVlak] : null; }
+  if (S.highlight?.object?.userData.origMat) { S.highlight.object.userData.origMat.clippingPlanes = aan ? [snedeVlak] : null; }
 }
 
 // ---------------- 2D-zijpaneel ----------------
@@ -357,24 +361,48 @@ renderer.domElement.addEventListener('click', (e) => {
   const r = renderer.domElement.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
   const h = pickVisible(ray);
-  setHighlight(h?.object || null);
-  $('info').textContent = h ? h.object.userData.naam + '\n' + h.object.userData.info : 'Niets geraakt.';
-  if (panel && !session) { S.hoverInfo = h ? h.object.userData.naam + '\n' + h.object.userData.info : null; panelUpdate(); }
+  setHighlight(h);
+  $('info').textContent = h ? pickTekst(h) : 'Niets geraakt.';
+  if (panel && !session) { S.hoverInfo = h ? pickTekst(h) : null; panelUpdate(); }
 });
 function pickVisible(rc) {
   const vis = (S.model?.picks || []).filter(m => isVisible(m));
   const hits = rc.intersectObjects(vis, false);
   // voorkeur voor leidingen/kleine elementen boven grote transparante vlakken
   hits.sort((a, b) => (a.object.material.opacity < 0.3) - (b.object.material.opacity < 0.3) || a.distance - b.distance);
-  return hits[0] || null;
+  const h = hits[0];
+  if (!h) return null;
+  // een samengevoegde laag is één mesh: zoek op via de geraakte driehoek welk element het is
+  h.stuk = h.object.userData.samengevoegd ? stukVan(h.object, h.faceIndex) : null;
+  return h;
+}
+/** De naam en info van wat je aanwijst, of het nu een los element is of een stuk van een laag. */
+function pickTekst(h) {
+  const u = h.stuk || h.object.userData;
+  return (u.naam || '') + '\n' + (u.info || '');
+}
+/** Vergelijkt twee aanwijzingen: hetzelfde element of niet. */
+function zelfdePick(a, b) {
+  if (!a || !b) return a === b;
+  return a.object === b.object && (a.stuk || null) === (b.stuk || null);
 }
 function isVisible(o) { while (o) { if (!o.visible) return false; o = o.parent; } return true; }
 const hlMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthTest: false });
-function setHighlight(m) {
-  if (S.highlight === m) return;
-  if (S.highlight) S.highlight.material = S.highlight.userData.origMat;
-  S.highlight = m;
-  if (m) { m.userData.origMat = m.material; m.material = hlMat; }
+let hlMesh = null;   // tijdelijk kopietje van het aangewezen element binnen een samengevoegde laag
+function setHighlight(h) {
+  if (zelfdePick(S.highlight, h)) return;
+  if (S.highlight?.object?.userData.origMat) { S.highlight.object.material = S.highlight.object.userData.origMat; delete S.highlight.object.userData.origMat; }
+  if (hlMesh) { hlMesh.parent?.remove(hlMesh); hlMesh.geometry.dispose(); hlMesh = null; }
+  S.highlight = h || null;
+  if (!h) return;
+  if (h.stuk) {
+    // alleen dit ene element oplichten, niet de hele laag
+    hlMesh = new THREE.Mesh(geoVanStuk(h.object, h.stuk), hlMat);
+    hlMesh.renderOrder = 997; hlMesh.userData = { laag: h.object.userData.laag, fase: h.object.userData.fase, pickable: false };
+    h.object.parent.add(hlMesh);
+  } else {
+    h.object.userData.origMat = h.object.material; h.object.material = hlMat;
+  }
 }
 
 // ---------------- notities ----------------
@@ -1021,7 +1049,7 @@ function onSelect(st) {
     const p = tip.clone().applyMatrix4(rootInv());
     S.notities.push({ p: p.toArray().map(v => +v.toFixed(3)), t: S.notitieType, d: new Date().toLocaleString('nl-BE') });
     LS.set('notes:' + S.entry.id, S.notities); tekenNotities(); updateZichtbaarheid();
-  } else if (M === 'verkennen' && S.highlight) { S.hoverInfo = S.highlight.userData.naam + '\n' + S.highlight.userData.info; }
+  } else if (M === 'verkennen' && S.highlight) { S.hoverInfo = pickTekst(S.highlight); }
   panelUpdate();
 }
 function rondQRaf(auto) {
@@ -1507,8 +1535,8 @@ function xrUpdate(frame, dt) {
   }
   if (M === 'verkennen' && !opPaneel) {
     root.updateMatrixWorld(true);
-    const h = pickVisible(rc); const obj = h?.object || null;
-    if (obj !== lastHover) { lastHover = obj; setHighlight(obj); S.hoverInfo = obj ? obj.userData.naam + '\n' + obj.userData.info : null; panelUpdate(); }
+    const h = pickVisible(rc);
+    if (!zelfdePick(h, lastHover)) { lastHover = h; setHighlight(h); S.hoverInfo = h ? pickTekst(h) : null; panelUpdate(); }
   } else if (lastHover) { lastHover = null; setHighlight(null); }
   if (M === 'snede' && S.snede && !S.snedeVast) {
     const p = tipWorld(R), d = V3(0, 0, -1).transformDirection(R.c.matrixWorld);

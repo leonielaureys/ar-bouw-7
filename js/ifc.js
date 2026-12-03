@@ -57,9 +57,15 @@ function laagVoor(W, type) {
 /** Laadt een IFC (ArrayBuffer) -> { group, picks, leidingen, rapport } */
 export async function loadIFC(buffer, naam = 'model.ifc', onProgress = () => {}) {
   const { a, WebIFC } = await api();
-  const id = a.OpenModel(new Uint8Array(buffer), { COORDINATE_TO_ORIGIN: true });
+  // CIRCLE_SEGMENTS: hoeveel vlakjes rond een ronde vorm. Standaard 12; 8 scheelt een derde
+  // van de driehoeken bij wapeningsstaven en buizen en is op armlengte niet te zien.
+  const id = a.OpenModel(new Uint8Array(buffer), { COORDINATE_TO_ORIGIN: true, CIRCLE_SEGMENTS: 8 });
   const group = new THREE.Group(); group.name = 'ifc';
-  const perLaag = new Map(); // laag -> {geos:[], picks}
+  // Eén mesh per laag+fase in plaats van één per element. Een gebouwmodel heeft duizenden
+  // elementen en evenveel tekenopdrachten per beeld; dat haalt de Quest niet. Samengevoegd
+  // blijven er een tiental over. Welke driehoeken bij welk element horen, staat in `stukken`,
+  // zodat je met de straal nog altijd één kolom of leiding kunt aanwijzen.
+  const perLaag = new Map(); // 'laag|fase' -> { laag, fase, geos:[], stukken:[], kleuren:[] }
   const picks = [];
   const tmpM = new THREE.Matrix4();
   const typeNaam = {};
@@ -108,29 +114,109 @@ export async function loadIFC(buffer, naam = 'model.ifc', onProgress = () => {})
     elementen.push({ type: (typeNaam[type] || '').toUpperCase(), laag: laagF, naam: lnaam, objType: ltype, materiaal: materialen.get(mesh.expressID) || '', geo: g, expressID: mesh.expressID });
     if (isRuimte) return;
     laag = laagF;
-    const op = laag === 'structuur' ? 0.16 : laag === 'ifc' ? 0.12 : 0.9;
-    const c = laag === 'ifc' || laag === 'structuur' ? null : null;
-    void c;
-    const col = laag === 'structuur' ? 0x4da3ff : laag === 'ifc' ? new THREE.Color(kleur.x, kleur.y, kleur.z).getHex() : LAAGKLEUR[laag];
-    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: col, transparent: op < 1, opacity: op, depthWrite: op >= 1, side: THREE.DoubleSide }));
-    m.userData = { laag, info, naam: typeNaam[type], fase: laag === 'structuur' || laag === 'wapening' ? 1 : laag === 'ifc' ? 5 : 3, aanname: false, pickable: true, expressID: mesh.expressID };
-    group.add(m); picks.push(m);
+    const fase = laag === 'structuur' || laag === 'wapening' ? 1 : laag === 'ifc' ? 5 : 3;
+    const sleutel = laag + '|' + fase;
+    let bak = perLaag.get(sleutel);
+    if (!bak) { bak = { laag, fase, geos: [], stukken: [], kleuren: [], randen: [] }; perLaag.set(sleutel, bak); }
+    bak.geos.push(g);
+    bak.stukken.push({ info, naam: typeNaam[type], expressID: mesh.expressID, driehoeken: g.index.count / 3 });
+    if (laag === 'ifc') bak.kleuren.push(new THREE.Color(kleur.x, kleur.y, kleur.z));
     if (laag === 'structuur' && g.attributes.position.count < 20000) {
-      const e = new THREE.LineSegments(new THREE.EdgesGeometry(g, 30), new THREE.LineBasicMaterial({ color: 0x8cc4ff, transparent: true, opacity: 0.5 }));
-      e.userData = { laag, fase: 1, pickable: false }; group.add(e);
+      bak.randen.push(new THREE.EdgesGeometry(g, 30));
     }
     if (++n % 50 === 0) onProgress(n);
   };
   a.StreamAllMeshes(id, verwerk);
   try { a.StreamAllMeshesWithTypes(id, [WebIFC.IFCSPACE], verwerk); } catch (e) { console.warn('geen ruimtes', e); }
   a.CloseModel(id);
-  void perLaag;
+
+  // ---------- samenvoegen per laag ----------
+  let aantal = 0;
+  for (const bak of perLaag.values()) {
+    if (!bak.geos.length) continue;
+    const { laag, fase } = bak;
+    const g = bak.geos.length === 1 ? bak.geos[0] : mergeSimple(bak.geos);
+    // tabel driehoek -> element: elk stuk krijgt zijn bereik, op volgorde van samenvoegen
+    let start = 0;
+    for (const st of bak.stukken) { st.start = start; start += st.driehoeken; }
+    if (laag === 'ifc') zetKleuren(g, bak.geos, bak.kleuren);
+    const op = laag === 'structuur' ? 0.16 : laag === 'ifc' ? 0.12 : 0.9;
+    const mat = new THREE.MeshBasicMaterial({
+      color: laag === 'ifc' ? 0xffffff : (laag === 'structuur' ? 0x4da3ff : LAAGKLEUR[laag] ?? 0xd0d6de),
+      vertexColors: laag === 'ifc', transparent: op < 1, opacity: op, depthWrite: op >= 1, side: THREE.DoubleSide,
+    });
+    const m = new THREE.Mesh(g, mat);
+    m.userData = { laag, fase, aanname: false, pickable: true, samengevoegd: true, stukken: bak.stukken, naam: bak.stukken[0]?.naam || laag, info: '' };
+    group.add(m); picks.push(m);
+    aantal += bak.stukken.length;
+    if (bak.randen.length) {
+      const lg = bak.randen.length === 1 ? bak.randen[0] : mergeLijnen(bak.randen);
+      const e = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x8cc4ff, transparent: true, opacity: 0.5 }));
+      e.userData = { laag, fase, pickable: false }; group.add(e);
+    }
+    bak.geos.length = 0; bak.randen.length = 0;
+  }
+
   // model op de vloer zetten (laagste punt = 0 niet forceren: Revit-niveau 0 blijft 0)
   const box = new THREE.Box3().setFromObject(group);
-  return { group, picks, elementen, leidingen: [], rapport: [`IFC-model ${naam}: ${picks.length} elementen`, `Afmetingen: ${fmtv(box.getSize(new THREE.Vector3()))} m`], box };
+  return { group, picks, elementen, leidingen: [], rapport: [`IFC-model ${naam}: ${aantal} elementen in ${picks.length} tekenlagen`, `Afmetingen: ${fmtv(box.getSize(new THREE.Vector3()))} m`], box };
 }
 const LAAGKLEUR = { wapening: 0xff3b30, elektriciteit: 0xffd400, afvoer: 0xff8c1a, ventilatie: 0x7fe3d0, water: 0x29b6f6, verwarming: 0xc86bff, brand: 0xff2d55 };
 const fmtv = v => `${v.x.toFixed(2)} × ${v.z.toFixed(2)} × ${v.y.toFixed(2)}`;
+
+/** De IFC-kleur van elk element als hoekpuntkleur, zodat één mesh toch veelkleurig blijft. */
+function zetKleuren(g, geos, kleuren) {
+  const n = g.attributes.position.count;
+  const kl = new Float32Array(n * 3);
+  let o = 0;
+  for (let i = 0; i < geos.length; i++) {
+    const c = kleuren[i] || new THREE.Color(0xd0d6de);
+    const tel = geos[i].attributes.position.count;
+    for (let k = 0; k < tel; k++) { kl[(o + k) * 3] = c.r; kl[(o + k) * 3 + 1] = c.g; kl[(o + k) * 3 + 2] = c.b; }
+    o += tel;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(kl, 3));
+}
+
+/** Randlijnen van meerdere elementen in één LineSegments. */
+function mergeLijnen(geos) {
+  let n = 0; for (const g of geos) n += g.attributes.position.count;
+  const pos = new Float32Array(n * 3);
+  let o = 0;
+  for (const g of geos) { pos.set(g.attributes.position.array, o * 3); o += g.attributes.position.count; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  return g;
+}
+
+/** Het element waartoe driehoek nr. `face` van een samengevoegde mesh behoort. */
+export function stukVan(mesh, face) {
+  const st = mesh.userData?.stukken;
+  if (!st || face == null) return null;
+  let lo = 0, hi = st.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1, s = st[mid];
+    if (face < s.start) hi = mid - 1;
+    else if (face >= s.start + s.driehoeken) lo = mid + 1;
+    else return s;
+  }
+  return null;
+}
+
+/** Losse geometrie van één element uit een samengevoegde mesh (om het te laten oplichten). */
+export function geoVanStuk(mesh, stuk) {
+  const g = mesh.geometry, idx = g.index.array, pos = g.attributes.position.array;
+  const van = stuk.start * 3, tot = van + stuk.driehoeken * 3;
+  const p = new Float32Array(stuk.driehoeken * 9);
+  for (let k = van, j = 0; k < tot; k++, j += 3) {
+    const v = idx[k] * 3;
+    p[j] = pos[v]; p[j + 1] = pos[v + 1]; p[j + 2] = pos[v + 2];
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  out.computeVertexNormals();
+  return out;
+}
 
 function mergeSimple(geos) {
   let nPos = 0, nIdx = 0; for (const g of geos) { nPos += g.attributes.position.count; nIdx += g.index.count; }
