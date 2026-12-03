@@ -53,10 +53,30 @@ Twee knoppen op de balk:
 - **Start AR** — het model ligt over je echte omgeving. Daarvoor moet je het uitlijnen (zie hieronder)
   en sta je best in het gebouw zelf.
 - **Start VR** — het model staat in een lege ruimte, met een donkere vloer eronder. Uitlijnen hoeft
-  niet: je begint midden in het model, op de hoofdvloer. Je verplaatst jezelf met de sticks:
-  **links = lopen**, **rechts = draaien**, **voor/achter op de rechterstick = omhoog en omlaag** (zo ga je
-  van verdieping naar verdieping), en **A of X ingedrukt = vier keer sneller**. Rechtsboven in het paneel
-  lees je op welke hoogte je zit ten opzichte van de startvloer.
+  niet: je begint midden in het model, op de hoofdvloer. Rechtsboven in het paneel lees je op welke
+  hoogte je zit ten opzichte van de startvloer.
+
+De besturing in VR is dezelfde als in de VR-viewer starter, zodat je niet twee bedieningen moet leren:
+
+| | |
+|---|---|
+| linkerstick vooruit duwen | mikken met een boog; **loslaten = springen** (teleport) |
+| linkerstick, bij joystick-bewegen | wandelen in de richting waarin je kijkt |
+| rechterstick links/rechts | draaien, in stappen van 30° of 45°, of vloeiend |
+| rechterstick voor/achter | omhoog en omlaag, als Zweven aan staat |
+| linkertrekker ingedrukt | 2,5 × sneller |
+
+Onder **Menu › Comfort** staan dezelfde drie voorinstellingen als in de viewer:
+
+- **Comfortabel** — teleport, draaien in stappen van 30°, sterk tunnelzicht, niet zweven
+- **Gemiddeld** — wandelen met de joystick, stappen van 30°, licht tunnelzicht
+- **Ervaren** — wandelen, vloeiend draaien, geen tunnelzicht, zweven aan
+
+Elk onderdeel kan je ook apart omzetten. Word je misselijk, neem dan Comfortabel: springen in plaats
+van wandelen en stapsgewijs draaien scheelt het meest, en het tunnelzicht knijpt het beeld dicht
+zolang je beweegt. De keuze wordt bewaard onder dezelfde sleutel als de VR-viewer (`ponte-comfort`),
+dus je stelt ze één keer in per bril. Buiten de teleport blijf je vanzelf op de vloer staan: de app
+kijkt recht naar beneden en trekt je hoogte zacht naar het vlak onder je.
 
 Alle modi werken in allebei, behalve wat de echte kamer nodig heeft: de ruimte-scan en het uitlijnen op
 hoeken of QR hebben in VR geen betekenis en staan daar uit. Zet je in VR toch *Bijstellen* aan in

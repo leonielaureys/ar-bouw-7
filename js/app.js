@@ -525,6 +525,113 @@ function rayFrom(st) {
 const rechts = () => ctrls.find(s => s.source?.handedness === 'right') || ctrls.find(s => s.source);
 const links = () => ctrls.find(s => s.source?.handedness === 'left');
 
+// ---------------- VR: besturing en comfort ----------------
+// Overgenomen uit de VR-kern van de VR-viewer starter (3.3.0): dezelfde voorinstellingen, teleport
+// met een boog, draaien in stappen met een korte fade, tunnelzicht tijdens het bewegen en op de
+// vloer blijven. Zo voelt de bediening in beide programma's hetzelfde aan.
+const VR_PRESETS = {
+  comfortabel: { beweeg: 'teleport', draai: '30', snelheid: 'rustig', vignet: 'sterk', zweef: 'uit' },
+  gemiddeld: { beweeg: 'joystick', draai: '30', snelheid: 'normaal', vignet: 'licht', zweef: 'uit' },
+  ervaren: { beweeg: 'joystick', draai: 'vloeiend', snelheid: 'snel', vignet: 'uit', zweef: 'aan' },
+};
+const VR_SNELHEID = { rustig: 1.1, normaal: 1.8, snel: 3.0 };
+const VR_KEY = 'ponte-comfort';           // dezelfde sleutel als de VR-viewer: één keuze per bril
+function vrComfortLees() {
+  try { const o = JSON.parse(localStorage.getItem(VR_KEY) || 'null'); if (o?.beweeg) return o; } catch {}
+  return { preset: 'comfortabel', ...VR_PRESETS.comfortabel };
+}
+function vrComfortZet(w) {
+  S.comfort = { ...S.comfort, ...w };
+  try { localStorage.setItem(VR_KEY, JSON.stringify(S.comfort)); } catch {}
+}
+/** Welke as de stick gebruikt verschilt per controller: neem de twee met de grootste uitslag. */
+function vrStick(gp) {
+  const a = gp?.axes || [], x2 = a[2] || 0, y2 = a[3] || 0, x0 = a[0] || 0, y0 = a[1] || 0;
+  return (Math.abs(x2) + Math.abs(y2) >= Math.abs(x0) + Math.abs(y0)) ? [x2, y2] : [x0, y0];
+}
+const vrDz = (v) => (Math.abs(v) < 0.15 ? 0 : v);
+
+let vrVignet = null, vrBoog = null, vrRing = null, vrFade = null;
+function vrHelpers() {
+  if (vrVignet) return;
+  // tunnelzicht: een ring vlak voor de ogen die dichtknijpt terwijl je beweegt
+  vrVignet = new THREE.Mesh(new THREE.RingGeometry(0.25, 2.0, 48), new THREE.MeshBasicMaterial({
+    color: 0x000000, transparent: true, opacity: 0, depthTest: false, side: THREE.DoubleSide }));
+  vrVignet.position.z = -0.35; vrVignet.renderOrder = 10000; vrVignet.frustumCulled = false;
+  cam.add(vrVignet);
+  vrFade = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({
+    color: 0x000000, transparent: true, opacity: 0, depthTest: false }));
+  vrFade.position.z = -0.3; vrFade.renderOrder = 10001; vrFade.frustumCulled = false; vrFade.visible = false;
+  cam.add(vrFade);
+  vrBoog = new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({ length: 24 }, () => V3())),
+    new THREE.LineBasicMaterial({ color: 0x3ddc84 }));
+  vrBoog.frustumCulled = false; vrBoog.visible = false; helpers.add(vrBoog);
+  vrRing = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.3, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0x3ddc84, transparent: true, opacity: 0.9 }));
+  vrRing.visible = false; helpers.add(vrRing);
+}
+/** Korte zwartfade om een sprong of een draaistap te verbergen. */
+function vrSprong(doen) {
+  if (!vrFade) { doen(); return; }
+  S.fade = { t: 0, doen };
+  vrFade.visible = true;
+}
+function vrFadeStap(dt) {
+  if (!S.fade || !vrFade) return;
+  S.fade.t += dt / 0.12;
+  if (S.fade.t < 1) vrFade.material.opacity = Math.min(1, S.fade.t * 2);
+  else if (S.fade.t < 2) {
+    if (S.fade.doen) { S.fade.doen(); S.fade.doen = null; }
+    vrFade.material.opacity = Math.max(0, 2 - S.fade.t);
+  } else { vrFade.material.opacity = 0; vrFade.visible = false; S.fade = null; }
+}
+/** Waar de boog van de teleport neerkomt: eerste treffer op het model of op de VR-vloer. */
+function vrMik(ctrl) {
+  const o = V3(), d = V3(0, 0, -1), q = new THREE.Quaternion();
+  ctrl.getWorldPosition(o); ctrl.getWorldQuaternion(q); d.applyQuaternion(q);
+  const pts = []; const p = o.clone(), v = d.clone().multiplyScalar(6); let doel = null;
+  const mikbaar = [root, ...(vrVloer ? [vrVloer] : [])];
+  for (let i = 0; i < 24; i++) {
+    const vorige = p.clone();
+    p.addScaledVector(v, 0.06); v.y -= 9.81 * 0.06;
+    pts.push(p.clone());
+    if (!doel) {
+      const seg = p.clone().sub(vorige); const len = seg.length();
+      const rc = new THREE.Raycaster(vorige, seg.normalize(), 0, len);
+      const hit = rc.intersectObjects(mikbaar, true).find(h => h.object.visible);
+      if (hit) { doel = hit.point.clone(); for (let j = pts.length; j < 24; j++) pts.push(doel.clone()); break; }
+    }
+  }
+  vrBoog.geometry.setFromPoints(pts);
+  vrBoog.visible = true; vrRing.visible = !!doel;
+  if (doel) vrRing.position.copy(doel).add(V3(0, 0.02, 0));
+  return doel;
+}
+function vrBoogWeg() { if (vrBoog) { vrBoog.visible = false; vrRing.visible = false; } S.tpDoel = null; }
+/** Verzet de speler naar een absolute positie in de wereld. */
+function vrNaar(p) {
+  const h = V3().setFromMatrixPosition(cam.matrixWorld);
+  S.vrPos.x += p.x - h.x; S.vrPos.z += p.z - h.z; S.vrPos.y = p.y;
+  vrPasToe(); S.zweeft = false;
+}
+function vrPasToe() {
+  if (!S.basisRef) return;
+  const q = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), -S.vrPos.draai);
+  const p = V3(-S.vrPos.x, -S.vrPos.y, -S.vrPos.z).applyQuaternion(q);
+  try {
+    renderer.xr.setReferenceSpace(S.basisRef.getOffsetReferenceSpace(
+      new XRRigidTransform({ x: p.x, y: p.y, z: p.z }, { x: q.x, y: q.y, z: q.z, w: q.w })));
+  } catch (e) { /* niet elke browser laat dit toe */ }
+}
+/** Draaien om je hoofd, niet om de oorsprong: anders zwiep je door de ruimte. */
+function vrDraai(hoek) {
+  const h = V3().setFromMatrixPosition(cam.matrixWorld);
+  const c = Math.cos(hoek), s = Math.sin(hoek);
+  const dx = S.vrPos.x - h.x, dz = S.vrPos.z - h.z;
+  S.vrPos.x = h.x + dx * c - dz * s; S.vrPos.z = h.z + dx * s + dz * c;
+  S.vrPos.draai += hoek; vrPasToe();
+}
+
 /** De vloer en de achtergrond die je in VR ziet: in AR kijk je door de bril naar de echte kamer,
  *  in VR is er niets, en dan zweeft het model in het zwart. */
 let vrVloer = null;
@@ -562,6 +669,7 @@ async function startAR(modus = 'ar') {
   await renderer.xr.setSession(session);
   refSpace = renderer.xr.getReferenceSpace();
   S.basisRef = refSpace; S.vrPos = { x: 0, y: 0, z: 0, draai: 0 };
+  S.comfort = vrComfortLees(); S.mikt = false; S.tpDoel = null; S.zweeft = false; S.draaiKlaar = true; S.fade = null;
   S.kalBron = null; S.autoGeprobeerd = false; S.autoTeller = 0; S.floorScan = false; S.diagStart = performance.now(); S.diagGemeld = false;
   vrDecor(vr);
   if (!panel) { panel = new Panel(); scene.add(panel.mesh); }
@@ -596,11 +704,30 @@ function panelUpdate() {
   const m = S.mode;
   if (m === 'menu') {
     const cats = { db: 'Database', scan: 'Eigen project', ifc: 'Revit' };
-    if (!S.menuCat) {
+    if (S.vr && S.menuCat === 'comfort') {
+      const C = S.comfort;
+      acts.push({ id: 'cf:preset:comfortabel', label: 'Comfortabel', active: C.preset === 'comfortabel', kleur: '#3ddc84' },
+        { id: 'cf:preset:gemiddeld', label: 'Gemiddeld', active: C.preset === 'gemiddeld', kleur: '#3ddc84' },
+        { id: 'cf:preset:ervaren', label: 'Ervaren', active: C.preset === 'ervaren', kleur: '#3ddc84' },
+        { id: 'cf:beweeg', label: C.beweeg === 'teleport' ? 'Bewegen: teleport' : 'Bewegen: joystick' },
+        { id: 'cf:draai', label: 'Draaien: ' + (C.draai === 'vloeiend' ? 'vloeiend' : C.draai + '°') },
+        { id: 'cf:snelheid', label: 'Snelheid: ' + C.snelheid },
+        { id: 'cf:vignet', label: 'Tunnelzicht: ' + C.vignet },
+        { id: 'cf:zweef', label: 'Zweven: ' + C.zweef },
+        { id: 'cf:reset', label: 'Terug naar het begin', kleur: '#4da3ff' },
+        { id: 'menu:terug', label: '◀ Terug' });
+      info += 'Comfort in VR. Word je misselijk, kies dan Comfortabel: je springt met de teleport in '
+        + 'plaats van te wandelen, draait in stappen van 30° en krijgt tunnelzicht tijdens het bewegen.\n'
+        + 'Teleport: duw de linkerstick naar voren, mik met de boog en laat los. De keuze wordt bewaard en '
+        + 'geldt ook in de VR-viewer op je computer.';
+    } else if (!S.menuCat) {
       for (const [k, l] of Object.entries(cats)) acts.push({ id: 'menu:cat:' + k, label: l, kleur: '#4da3ff' });
-      acts.push({ id: 'stop', label: 'Stop AR', kleur: '#ff5b5b' });
+      if (S.vr) acts.push({ id: 'menu:cat:comfort', label: 'Comfort', kleur: '#c08cff' });
+      acts.push({ id: 'stop', label: S.vr ? 'Stop VR' : 'Stop AR', kleur: '#ff5b5b' });
       info += `Hoofdmenu. Nu open: ${S.data?.naam || '—'}.\n` + (S.vr
-        ? 'VR: het model staat in een lege ruimte, uitlijnen hoeft niet. Linkerstick = lopen, rechterstick = draaien, voor/achter op de rechterstick = omhoog en omlaag. A of X ingedrukt = vier keer sneller.'
+        ? `VR · ${S.comfort.beweeg === 'teleport' ? 'linkerstick vooruit = mikken en loslaten om te springen' : 'linkerstick = wandelen'}, `
+          + `rechterstick = draaien${S.comfort.draai === 'vloeiend' ? '' : ' in stappen van ' + S.comfort.draai + '°'}`
+          + `${S.comfort.zweef === 'aan' ? ', voor/achter = omhoog en omlaag' : ''}. Linkertrekker = sneller. Zie Comfort.`
         : 'Database = vaste lokalen · Eigen project = ingemeten met de bril · Revit = je IFC-modellen.');
     } else {
       const lijst = S.projecten.filter(p => tabVan(p) === S.menuCat).slice(0, 11);
@@ -700,6 +827,19 @@ function startSub(sub) { S.sub = sub; S.punten = []; S.extraWand = []; puntenGro
 function onAction(id) {
   const [k, v] = id.split(':');
   S.panelMelding = '';
+  if (k === 'cf') {
+    const C = S.comfort, w = id.split(':')[2];
+    const volgende = (lijst, nu) => lijst[(lijst.indexOf(nu) + 1) % lijst.length];
+    if (v === 'preset') vrComfortZet({ preset: w, ...VR_PRESETS[w] });
+    else if (v === 'beweeg') vrComfortZet({ beweeg: C.beweeg === 'teleport' ? 'joystick' : 'teleport', preset: 'eigen' });
+    else if (v === 'draai') vrComfortZet({ draai: volgende(['30', '45', 'vloeiend'], C.draai), preset: 'eigen' });
+    else if (v === 'snelheid') vrComfortZet({ snelheid: volgende(['rustig', 'normaal', 'snel'], C.snelheid), preset: 'eigen' });
+    else if (v === 'vignet') vrComfortZet({ vignet: volgende(['uit', 'licht', 'sterk'], C.vignet), preset: 'eigen' });
+    else if (v === 'zweef') vrComfortZet({ zweef: C.zweef === 'aan' ? 'uit' : 'aan', preset: 'eigen' });
+    else if (v === 'reset') { S.vrPos = { x: 0, y: 0, z: 0, draai: 0 }; S.zweeft = false; vrPasToe(); S.panelMelding = 'Terug op het startpunt.'; }
+    if (v !== 'reset') { S.mikt = false; vrBoogWeg(); }
+    panelUpdate(); return;
+  }
   if (k === 'menu') {
     const w = id.split(':')[2];
     if (v === 'cat') S.menuCat = w;
@@ -1264,23 +1404,53 @@ function xrUpdate(frame, dt) {
   // stap 2 van de kalibratie: met de joysticks bijstellen (alleen als het aan staat)
   // in VR verplaatsen de sticks jou door het gebouw, behalve als je het model aan het bijstellen bent
   if (S.vr && !(S.mode === 'kalibreren' && S.bijstellen) && S.basisRef) {
-    const gl = L?.source?.gamepad, gr = R?.source?.gamepad;
-    const ax = (gp, i) => { const v = gp?.axes?.[i] || 0; return Math.abs(v) < 0.18 ? 0 : Math.sign(v) * v * v; };
-    const snel = (L?.source?.gamepad?.buttons?.[1]?.pressed || R?.source?.gamepad?.buttons?.[1]?.pressed) ? 4 : 1;
-    const zij = ax(gl, 2), voor = ax(gl, 3), draai = ax(gr, 2), hoog = -ax(gr, 3);
-    if (zij || voor || draai || hoog) {
-      const kop = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ').y + S.vrPos.draai;
-      const v = 2.2 * snel * dt;                       // ongeveer wandelsnelheid, 4× met de A/X-knop
-      S.vrPos.x += (Math.cos(kop) * zij - Math.sin(kop) * voor) * v;
-      S.vrPos.z += (Math.sin(kop) * zij + Math.cos(kop) * voor) * v;
-      S.vrPos.y += hoog * 1.6 * snel * dt;
-      S.vrPos.draai -= draai * 1.6 * dt;
-      const q = new THREE.Quaternion().setFromAxisAngle(V3(0, 1, 0), -S.vrPos.draai);
-      const p = V3(-S.vrPos.x, -S.vrPos.y, -S.vrPos.z).applyQuaternion(q);
-      try {
-        renderer.xr.setReferenceSpace(S.basisRef.getOffsetReferenceSpace(
-          new XRRigidTransform({ x: p.x, y: p.y, z: p.z }, { x: q.x, y: q.y, z: q.z, w: q.w })));
-      } catch (e) { /* niet elke browser laat dit toe */ }
+    vrHelpers();
+    const C = S.comfort, gl = L?.source?.gamepad, gr = R?.source?.gamepad;
+    const snel = (VR_SNELHEID[C.snelheid] || 1.8) * (gl?.buttons?.[0]?.pressed ? 2.5 : 1);
+    let bewoog = false, draaide = false;
+    if (gl) {
+      const [sx, sy] = vrStick(gl), ax = vrDz(sx), ay = vrDz(sy);
+      if (C.beweeg === 'teleport') {
+        if (sy < -0.6) { S.mikt = true; S.tpDoel = vrMik(L.c); }               // stick vooruit = mikken
+        else if (S.mikt && Math.hypot(sx, sy) < 0.3) {                          // loslaten = springen
+          const d = S.tpDoel; S.mikt = false; vrBoogWeg();
+          if (d) vrSprong(() => vrNaar(d));
+        } else if (S.mikt) S.tpDoel = vrMik(L.c);
+      } else if (ax || ay) {
+        if (S.mikt) { S.mikt = false; vrBoogWeg(); }
+        const kop = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ').y + S.vrPos.draai;
+        S.vrPos.x += (Math.cos(kop) * ax - Math.sin(kop) * ay) * snel * dt;
+        S.vrPos.z += (Math.sin(kop) * ax + Math.cos(kop) * ay) * snel * dt;
+        bewoog = true;
+      }
+    }
+    if (gr) {
+      const [rx0, ry0] = vrStick(gr), rx = rx0, ry = vrDz(ry0);
+      if (C.draai === 'vloeiend') { if (Math.abs(rx) > 0.15) { vrDraai(rx * 1.5 * dt); draaide = true; } }
+      else if (Math.abs(rx) > 0.7 && S.draaiKlaar !== false) {                  // stap draaien met een fade
+        S.draaiKlaar = false;
+        const stap = Math.sign(rx) * THREE.MathUtils.degToRad(+C.draai || 30);
+        vrSprong(() => vrDraai(stap));
+      } else if (Math.abs(rx) < 0.3) S.draaiKlaar = true;
+      if (ry && C.zweef === 'aan') { S.vrPos.y -= ry * 1.5 * snel * dt; S.zweeft = true; bewoog = true; }
+    }
+    if (bewoog) vrPasToe();
+    // op de vloer blijven: recht naar beneden kijken en de hoogte er zacht naartoe trekken
+    if (bewoog && !S.zweeft) {
+      const h = V3().setFromMatrixPosition(cam.matrixWorld);
+      const rc = new THREE.Raycaster(V3(h.x, S.vrPos.y + 1.2, h.z), V3(0, -1, 0), 0, 40);
+      const hit = rc.intersectObjects([root, ...(vrVloer ? [vrVloer] : [])], true).find(x => x.object.visible);
+      if (hit) { S.vrPos.y += (hit.point.y - S.vrPos.y) * Math.min(1, dt * 12); vrPasToe(); }
+    }
+    // tunnelzicht knijpt dicht zolang je beweegt
+    if (vrVignet) {
+      const doel = (bewoog || draaide) && C.vignet !== 'uit' ? (C.vignet === 'sterk' ? 0.85 : 0.5) : 0;
+      vrVignet.material.opacity += (doel - vrVignet.material.opacity) * Math.min(1, dt * 6);
+      vrVignet.scale.setScalar(C.vignet === 'sterk' ? 0.8 : 1.1);
+      vrVignet.visible = vrVignet.material.opacity > 0.01;
+    }
+    vrFadeStap(dt);
+    if (bewoog || draaide) {
       S.vrTik = (S.vrTik || 0) + dt;
       if (S.vrTik > 0.33) { S.vrTik = 0; panelUpdate(); }
     }
