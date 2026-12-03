@@ -16,6 +16,23 @@ Webapp: er is niets te installeren op de bril. Ze draait in de Quest-browser via
 6. **QR-bladen printen** (vanop de online versie!) › blad ophangen › **Kalibreren › QR registreren** (kruisje L, dan R).
    Volgende keer: QR scannen › Start AR › L en R aantikken. Of: **Bewaar positie** (persistent anchor).
 
+## Vaste modellen
+Onder **Database** staan vijf kaartjes. Twee daarvan zijn het Ufo:
+
+- **Ufo – volledig gebouw** (`ufo-volledig.ifc`, 1259 elementen): parking -2 tot en met daken en serre,
+  413 wanden, 235 lokalen, 170 kolommen, 153 balken, 72 vloeren, 13 trappen. Opgebouwd uit de
+  plattegronden 27.21.080–140, de bekistingsplannen S3 en S4 en de gevels. De afgewerkte vloer van de
+  foyer (+23,04) staat op je voeten.
+- **Ufo – foyer (detail)** (`ufo-foyer.ifc`, 369 elementen, 0,4 MB): alleen de foyer, met de schuine
+  aulaplaat, de tribunetrap naar niveau -1 en de plaat +1 met cassettevelden. Twintig keer lichter dan
+  het volledige gebouw, dus vlotter op de Quest.
+
+**Wapening in het Ufo-model.** Zes kolomkooien op niveau -2, exact van W5 (2007, schaal 1/20): type C en
+D met 30 Ø28, type I met 36 Ø32, beugels Ø12 om de 150 mm, BE 500S, dekking 50 mm. Ze zijn uit het
+vorige Ufo-model overgezet met een starre draaiing van 7,034° en een verschuiving van (−9,43; −18,28) m;
+de zes kolommen vallen samen tot op 0,6 cm. Alle overige wapening ontbreekt nog: de bladen W1–W84 zijn
+wel geïnventariseerd (zie de fiche).
+
 ## Vaste lokalen
 Het VR-lokaal (110.037A) toont de **IFC-uitsnede uit het gebouwmodel**: de echte wanden, de vloer- en
 dakplaat, de 4 kolommen 30/30 van de zaagtandgevel met hun kooi, gevelbalk B.5 met de wapening van
@@ -26,8 +43,8 @@ het valt exact samen met het grondplan van het lokaal.
 
 Uit de foto's van het lokaal (16/11/2026) kwamen er dingen bij die niet op plan staan: de band
 **bovenlichten** in de oostwand met zicht op de proefhal (als echte opening in de wand), 12
-**LED-panelen 60×60** in een raster van 4 × 3, een **rookmelder** en een **radiator onder elk van de
-vier zaagtandramen**. De vrije hoogte onder het verlaagd plafond was niet betrouwbaar te meten op
+**LED-panelen 60×60** in een raster van 4 × 3, een **rookmelder** en drie **radiatoren tegen het dichte vlak van de zaagtand** (niet onder het hoge raam) en drie
+**regenwaterafvoeren** in de hoeken van de traveeën. De vrije hoogte onder het verlaagd plafond was niet betrouwbaar te meten op
 foto; die staat in `vr-lokaal-magnel.json` onder `nogOpTeMeten`.
 
 ## Kalibreren — twee stappen

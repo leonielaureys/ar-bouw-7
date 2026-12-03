@@ -1,0 +1,20 @@
+{
+  "id": "ufo-foyer",
+  "naam": "Ufo – foyer (detail)",
+  "soort": "gebouw",
+  "status": "aanname",
+  "ifc": "ufo-foyer.ifc",
+  "laagstePeil": -4.16,
+  "voetpeil": 0.0,
+  "beschrijving": "Enkel de foyer van het Ufo (gelijkvloers, peil +23,04 op je voeten): schuine aulaplaat, tribunetrap naar niveau -1, kolommen HD 400x551, plaat +1 met cassettevelden en balken, afwerking. Lichter dan het volledige gebouw.",
+  "bron": "DXF 27.21.090/100/110, bekistingsplannen S3 en S4, foto's",
+  "peilen": {
+    "Nulpeil model": "0,00 = afgewerkte vloer foyer = +23,04",
+    "Ruwe vloerplaat": "-0,24 (+22,80), 25 cm",
+    "Plaat +1": "bovenkant +5,13 (+28,17)",
+    "Aula": "onderkant vlak deel +4,39 (+27,43), schuin 17,8° tot 0,00 bij x = 18,50 m",
+    "Niveau -1": "-3,91 (+19,13)",
+    "Oorsprong": "x = 0 op as 1, y = 0 op as L"
+  },
+  "markers": []
+}

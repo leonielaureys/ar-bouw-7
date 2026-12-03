@@ -385,39 +385,30 @@
       },
       {
         "type": "radiator",
-        "x": 1.123,
-        "z": 6.987,
-        "breedte": 0.9,
+        "x": 0.516,
+        "z": 6.195,
+        "breedte": 0.8,
         "hoogte": 0.6,
-        "bevestigd": true,
-        "bron": "foto’s van het lokaal (16/11/2026), incl. 360°-opname — wit ledenradiator onder het raam"
+        "bron": "foto’s 16/11/2026 — staat in de zaagtandtravee, maar tegen welk vlak is nog niet bevestigd",
+        "bevestigd": false
       },
       {
         "type": "radiator",
-        "x": 0.758,
-        "z": 5.263,
-        "breedte": 0.9,
+        "x": 0.546,
+        "z": 3.795,
+        "breedte": 0.8,
         "hoogte": 0.6,
-        "bevestigd": true,
-        "bron": "foto’s van het lokaal (16/11/2026), incl. 360°-opname — wit ledenradiator onder het raam"
+        "bron": "foto’s 16/11/2026 — staat in de zaagtandtravee, maar tegen welk vlak is nog niet bevestigd",
+        "bevestigd": false
       },
       {
         "type": "radiator",
-        "x": 0.787,
-        "z": 2.863,
-        "breedte": 0.9,
+        "x": 0.575,
+        "z": 1.395,
+        "breedte": 0.8,
         "hoogte": 0.6,
-        "bevestigd": true,
-        "bron": "foto’s van het lokaal (16/11/2026), incl. 360°-opname — wit ledenradiator onder het raam"
-      },
-      {
-        "type": "radiator",
-        "x": 0.817,
-        "z": 0.463,
-        "breedte": 0.9,
-        "hoogte": 0.6,
-        "bevestigd": true,
-        "bron": "foto’s van het lokaal (16/11/2026), incl. 360°-opname — wit ledenradiator onder het raam"
+        "bron": "foto’s 16/11/2026 — staat in de zaagtandtravee, maar tegen welk vlak is nog niet bevestigd",
+        "bevestigd": false
       }
     ],
     "wapeningPlan": {
@@ -665,7 +656,9 @@
     "nogOpTeMeten": [
       "vrije hoogte onder het verlaagd plafond",
       "onderkant en bovenkant van de bovenlichten in de oostwand",
-      "exacte lengte van de bovenlichtband links en rechts van de deur"
+      "exacte lengte van de bovenlichtband links en rechts van de deur",
+      "tegen welk vlak van de zaagtandtravee de radiatoren hangen (aan te duiden op het plan)",
+      "in welke zaagtandtravee de enige regenwaterafvoer staat"
     ]
   },
   "markers": []

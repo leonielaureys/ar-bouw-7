@@ -58,7 +58,7 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(2.4, 1, 1.6); controls.enableDamping = true;
 scene.add(new THREE.HemisphereLight(0xffffff, 0x334455, 1.2));
 { const zon = new THREE.DirectionalLight(0xffffff, 1.2); zon.position.set(1, 3, 2); scene.add(zon); }
-const grid = new THREE.GridHelper(20, 40, 0x2a3442, 0x1a222d); grid.position.y = -0.001; scene.add(grid);
+// geen hulpraster op de vloer: het leek te veel op wapening en maakte het model moeilijk leesbaar
 const root = new THREE.Group(); root.name = 'project'; root.matrixAutoUpdate = false; scene.add(root);
 const notesGroup = new THREE.Group(); root.add(notesGroup);
 const helpers = new THREE.Group(); scene.add(helpers); // reticle, meetlijnen (wereldcoördinaten)
@@ -97,7 +97,7 @@ async function laadLijst() {
   tekenLijst();
 }
 // hulp bij het testen: ?debug in de url legt de toestand bloot
-if (location.search.includes('debug')) { window.S = S; window.THREE = THREE; }
+if (location.search.includes('debug')) { window.S = S; window.THREE = THREE; window.__root = root; }
 const tabVan = p => p.bron === 'vast' ? 'db' : p.soort === 'ifc' ? 'ifc' : p.bron === 'lokaal' ? 'scan' : 'db';
 function kiesTab(t, bewaar = true) {
   for (const k of ['db', 'scan', 'ifc']) { $('tab-' + k).hidden = k !== t; $('tabbtn-' + k).setAttribute('aria-selected', String(k === t)); }
@@ -539,11 +539,11 @@ async function startAR() {
   await renderer.xr.setSession(session);
   refSpace = renderer.xr.getReferenceSpace();
   S.kalBron = null; S.autoGeprobeerd = false; S.autoTeller = 0; S.floorScan = false; S.diagStart = performance.now(); S.diagGemeld = false;
-  grid.visible = false; scene.background = null;
+  scene.background = null;
   if (!panel) { panel = new Panel(); scene.add(panel.mesh); }
   if (!ctrls.length) setupControllers();
   S.panelVrij = false; panel.mesh.visible = true;
-  session.addEventListener('end', () => { scanGroep.clear(); grid.visible = true; session = null; zetSnede(false); S.snede = null; resize(); S.anchor = null; melding('AR gestopt. Wijzigingen zijn bewaard op dit toestel.'); });
+  session.addEventListener('end', () => { scanGroep.clear(); session = null; zetSnede(false); S.snede = null; resize(); S.anchor = null; melding('AR gestopt. Wijzigingen zijn bewaard op dit toestel.'); });
   // startpositie
   const uuid = LS.get('anchor:' + S.entry.id);
   if (S.pendingMarker) { S.mode = 'kalibreren'; startSub('qr'); }
